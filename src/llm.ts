@@ -1,5 +1,13 @@
 import OpenAI from "openai";
 import { apiKey, model, baseUrl } from "./config.js";
+import type {
+  StopReason,
+  LLMResponse,
+  Message,
+  ToolCall,
+  ToolDefinition,
+  TokenUsage,
+} from "./types.js";
 
 const client = new OpenAI({
   apiKey: apiKey,
@@ -7,38 +15,78 @@ const client = new OpenAI({
   maxRetries: 0,
   timeout: 60_000,
 });
-export type stopReason = "stop" | "tool_calls" | "max_tokens" | "unknown";
 
-type streamChatResponse = {
-  content: string;
-  tool_calls: Array<{ id: string; name: string; arguments: string }>;
-  stop_reason: stopReason;
-  usage: { input_tokens: number; output_tokens: number; cached_tokens: number };
-};
+function toOpenAIMessages(
+  messages: Message[],
+): OpenAI.Chat.Completions.ChatCompletionMessageParam[] {
+  return messages.map((msg) => {
+    switch (msg.role) {
+      case "system":
+        return { role: "system", content: msg.content };
+      case "user":
+        return { role: "user", content: msg.content };
+      case "assistant":
+        if (msg.tool_calls && msg.tool_calls.length > 0) {
+          return {
+            role: "assistant",
+            content: msg.content || null,
+            tool_calls: msg.tool_calls.map((tc) => ({
+              id: tc.id,
+              type: "function" as const,
+              function: {
+                name: tc.name,
+                arguments: tc.arguments,
+              },
+            })),
+          };
+        }
+        return { role: "assistant", content: msg.content };
+      case "tool":
+        return {
+          role: "tool",
+          tool_call_id: msg.tool_call_id,
+          content: msg.content,
+        };
+    }
+  });
+}
 
+function toOpenAITools(
+  tools: ToolDefinition[],
+): OpenAI.Chat.Completions.ChatCompletionTool[] {
+  return tools.map((tool) => ({
+    type: "function",
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: tool.parameters,
+    },
+  }));
+}
 
 export async function streamChat(
-  messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
-  tools?: OpenAI.Chat.Completions.ChatCompletionTool[],
+  messages: Message[],
+  tools?: ToolDefinition[],
   onText?: (text: string) => void,
   signal?: AbortSignal,
-): Promise<streamChatResponse> {
+): Promise<LLMResponse> {
   const body: OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming = {
     model: model ?? "gpt-4o-mini",
-    messages,
-    ...(tools && tools.length > 0 ? { tools } : {}),
+    messages: toOpenAIMessages(messages),
+    ...(tools && tools.length > 0 ? { tools: toOpenAITools(tools) } : {}),
     stream: true,
     stream_options: { include_usage: true },
   };
 
   const maxRetries = 3;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    let usage = { input_tokens: 0, output_tokens: 0, cached_tokens: 0 };
-    let stop_reason: stopReason = "unknown";
-    const toolCallsMap = new Map<
-      number,
-      { id: string; name: string; arguments: string }
-    >();
+    let usage: TokenUsage = {
+      input_tokens: 0,
+      output_tokens: 0,
+      cached_tokens: 0,
+    };
+    let stop_reason: StopReason = "unknown";
+    const toolCallsMap = new Map<number, ToolCall>();
     let finalOutput = "";
     let hasOutput = false;
 

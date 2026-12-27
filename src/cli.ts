@@ -2,10 +2,11 @@ import "dotenv/config";
 import { streamChat } from "./llm.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
-import type OpenAI from "openai";
+import type { Message } from "./types.js";
+
 
 const TerminalInterface = readline.createInterface({ input, output });
-let messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [];
+let messages: Message[] = [];
 
 const closeSignal: AbortController = new AbortController();
 TerminalInterface.on("close", () => closeSignal.abort()); //when the user exits from the terminal[Ctrl+D], then a signal propagates. And all the processes listening to this signal responds accordingly
