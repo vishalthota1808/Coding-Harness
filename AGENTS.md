@@ -20,8 +20,11 @@ A minimal, hands-on CLI coding agent harness built in TypeScript + Node.js (`v1_
 
 ## Current Architecture (`src/`)
 - `src/config.ts` — loads and exports `apiKey`, `baseUrl`, `model` from `.env`.
-- `src/llm.ts` — OpenAI-compatible streaming adapter (`streamChat`) with tool-call delta assembly, normalized `stop_reason`, token `usage`, and exponential-backoff retries (`maxRetries: 0` on the SDK).
-- `src/cli.ts` — Outer REPL using `node:readline/promises` with clean `/exit` and EOF (`AbortController`) handling.
+- `src/types.ts` — provider-agnostic types (`StopReason`, `ToolCall`, `ToolResult`, `Message`, `ToolDefinition`, `TokenUsage`, `LLMResponse`, `ToolExecutionContext`).
+- `src/llm.ts` — OpenAI-compatible streaming adapter (`streamChat`) translating internal `Message`/`ToolDefinition` via `toOpenAIMessages`/`toOpenAITools`, with tool-call delta assembly, normalized `stop_reason`, token `usage`, and exponential-backoff retries (`maxRetries: 0` on the SDK).
+- `src/workspace.ts` — `resolveSafePath` canonical `realpath` workspace boundary guard (blocks `..` traversal, prefix collisions, escaping symlinks, and null bytes; handles non-existent paths).
+- `src/cli.ts` — Outer REPL using `node:readline/promises` and internal `Message[]` with clean `/exit` and EOF (`AbortController`) handling.
+- `tests/workspace.test.ts` — `node:test` unit tests for `resolveSafePath`.
 
 ## Collaboration Workflow (Important)
 - **One subtask at a time** following `v1_build_plan.md` (one conversation per milestone).
