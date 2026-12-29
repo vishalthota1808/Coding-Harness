@@ -16,15 +16,21 @@ A minimal, hands-on CLI coding agent harness built in TypeScript + Node.js (`v1_
 - **Local imports:** Always use `.js` extensions on relative imports (e.g., `import { streamChat } from "./llm.js"`).
 - **Strict TypeScript:** `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax` are enabled. Use `import type` for type-only imports and omit optional properties rather than passing `undefined`.
 - **Dependencies:** Keep runtime deps minimal (`openai`, `dotenv` only unless justified).
-- **Config & Secrets:** Env vars are loaded via `dotenv` (`API_KEY`, `BASE_URL`, `MODEL` — currently tested against Groq's OpenAI-compatible endpoint). Never commit `.env`; keep `.env.example` in sync.
+- **Config & Secrets:** Env vars are loaded via `dotenv` (`API_KEY`, `BASE_URL`, `MODEL` — tested against Groq and NVIDIA NIM OpenAI-compatible endpoints). Never commit `.env`; keep `.env.example` in sync.
 
 ## Current Architecture (`src/`)
 - `src/config.ts` — loads and exports `apiKey`, `baseUrl`, `model` from `.env`.
 - `src/types.ts` — provider-agnostic types (`StopReason`, `ToolCall`, `ToolResult`, `Message`, `ToolDefinition`, `TokenUsage`, `LLMResponse`, `ToolExecutionContext`).
 - `src/llm.ts` — OpenAI-compatible streaming adapter (`streamChat`) translating internal `Message`/`ToolDefinition` via `toOpenAIMessages`/`toOpenAITools`, with tool-call delta assembly, normalized `stop_reason`, token `usage`, and exponential-backoff retries (`maxRetries: 0` on the SDK).
 - `src/workspace.ts` — `resolveSafePath` canonical `realpath` workspace boundary guard (blocks `..` traversal, prefix collisions, escaping symlinks, and null bytes; handles non-existent paths).
-- `src/cli.ts` — Outer REPL using `node:readline/promises` and internal `Message[]` with clean `/exit` and EOF (`AbortController`) handling.
+- `src/tools/registry.ts` — `Tool` type and `ToolRegistry` (`register`, `getDefinitions`, `execute`) with JSON/object validation and error wrapping into `ToolResult`.
+- `src/tools/list_files.ts` — `listFilesTool` recursive workspace lister skipping `.git`, `node_modules`, `dist`, and symlinks (capped at 200 files).
+- `src/tools/search_text.ts` — `searchTextTool` streaming ripgrep (`rg`) literal text search with flag-injection guard (`--`), `--max-columns 200`, and 50-match cap.
+- `src/tools/read_file.ts` — `readFileTool` line-numbered file reader with `start_line`/`end_line`, inline null-byte binary check, 200-line cap, and 20,000-char cap.
+- `src/agent.ts` — `runAgentTurn` inner ReAct loop branching on `tool_calls.length > 0`, strict `tool_call_id` matching, `max_tokens` + `tool_calls` guard (skips truncated calls with synthetic error tool messages), cumulative `TokenUsage`, and `maxSteps` cap (default 15).
+- `src/cli.ts` — Outer REPL using `node:readline/promises` registering the 3 read-only tools, invoking `runAgentTurn`, safe `messages.pop()` only on trailing `user` message, and clean `/exit` / EOF (`AbortController`) handling.
 - `tests/workspace.test.ts` — `node:test` unit tests for `resolveSafePath`.
+- `tests/tools.test.ts` — `node:test` unit tests for `ToolRegistry`, `list_files`, `search_text`, and `read_file` (including binary, >200-line log, and 400k-char minified file).
 
 ## Collaboration Workflow (Important)
 - **One subtask at a time** following `v1_build_plan.md` (one conversation per milestone).

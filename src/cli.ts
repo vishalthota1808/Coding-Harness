@@ -1,5 +1,9 @@
 import "dotenv/config";
-import { streamChat } from "./llm.js";
+import { runAgentTurn } from "./agent.js";
+import { ToolRegistry } from "./tools/registry.js";
+import { listFilesTool } from "./tools/list_files.js";
+import { searchTextTool } from "./tools/search_text.js";
+import { readFileTool } from "./tools/read_file.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import type { Message, ToolExecutionContext } from "./types.js";
@@ -12,6 +16,11 @@ let messages: Message[] = [];
 const closeSignal: AbortController = new AbortController();
 TerminalInterface.on("close", () => closeSignal.abort()); //when the user exits from the terminal[Ctrl+D], then a signal propagates. And all the processes listening to this signal responds accordingly
 
+
+const registry = new ToolRegistry();
+registry.register(listFilesTool);
+registry.register(searchTextTool);
+registry.register(readFileTool);
 
 export const ctx:ToolExecutionContext = {
   workspaceRoot: process.cwd(),
@@ -26,18 +35,26 @@ try {
     if (userInput == "/exit") break;
     messages.push({ role: "user", content: userInput });
     try {
-      const response = await streamChat(
+      const result = await runAgentTurn({
         messages,
-        undefined,
-        (text) => process.stdout.write(text),
-        closeSignal.signal,
-      );
-      console.log("\ninput tokens: ", response.usage.input_tokens);
-      console.log("\noutput tokens: ", response.usage.output_tokens);
-      messages.push({ role: "assistant", content: response.content });
+        registry,
+        ctx,
+        onText: (text) => process.stdout.write(text),
+        onToolCall: (call) =>
+          console.log(`\n[tool] ${call.name} ${call.arguments}`),
+      });
+      if (result.stop_reason === "max_tokens") {
+        console.log("\n[stopped: max_tokens reached]");
+      } else if (result.stop_reason === "max_steps") {
+        console.log(`\n[stopped: reached max steps (${result.steps})]`);
+      }
+      console.log("\ninput tokens: ", result.usage.input_tokens);
+      console.log("output tokens: ", result.usage.output_tokens);
     } catch (err) {
       console.log("Error with API call", err);
-      messages.pop();
+      if (messages.at(-1)?.role === "user") {
+        messages.pop();
+      }
     }
   }
 } catch (err) {
