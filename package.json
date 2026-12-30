@@ -19,13 +19,11 @@
   },
   "homepage": "https://github.com/vishalthota1808/Coding-Harness#readme",
   "devDependencies": {
-    "@types/diff": "^7.0.2",
     "@types/node": "^26.6.12",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },
   "dependencies": {
-    "diff": "^10.0.1",
     "dotenv": "^18.0.10",
     "openai": "^7.82.1"
   }
