@@ -14,7 +14,7 @@ export const writeFileTool: Tool = {
   definition: {
     name: "write_file",
     description:
-      "Create a new text file or overwrite an existing file in the workspace. Creates missing parent directories automatically and writes atomically.",
+      "Create a new text file, or completely replace an existing file when rewriting from scratch. To modify part of an existing file, use edit_file instead. Creates missing parent directories automatically and writes atomically.",
     parameters: {
       type: "object",
       properties: {

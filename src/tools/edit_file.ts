@@ -68,7 +68,7 @@ export const editFileTool: Tool = {
   definition: {
     name: "edit_file",
     description:
-      "Apply one or more exact search-and-replace edits to an existing text file atomically. Each old_string must match uniquely unless replace_all is true.",
+      "Preferred tool for modifying existing files. Apply one or more exact search-and-replace edits to an existing text file atomically. Each old_string must match uniquely unless replace_all is true.",
     parameters: {
       type: "object",
       properties: {
