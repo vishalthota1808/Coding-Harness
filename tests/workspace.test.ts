@@ -19,6 +19,10 @@ test("resolveSafePath", async () => {
       path.join(secret, "key.txt"),
       path.join(root, "leak.txt"),
     );
+    await fs.symlink(
+      path.join(secret, "missing.txt"),
+      path.join(root, "dangling.txt"),
+    );
 
     const realRoot = await fs.realpath(root);
 
@@ -40,6 +44,8 @@ test("resolveSafePath", async () => {
     await assert.rejects(() => resolveSafePath(root, "leak.txt"));
     await assert.rejects(() => resolveSafePath(root, "../outside/new.ts"));
     await assert.rejects(() => resolveSafePath(root, "src/a.ts\0.txt"));
+    await assert.rejects(() => resolveSafePath(root, "dangling.txt"), /dangling symlink/);
+    await assert.rejects(() => resolveSafePath(root, "dangling.txt/child.ts"), /dangling symlink/);
   } finally {
     await fs.rm(base, { recursive: true, force: true });
   }
