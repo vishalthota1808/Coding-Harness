@@ -30,6 +30,19 @@ export async function resolveSafePath(
                 if((err as NodeJS.ErrnoException).code !== "ENOENT"){
                     throw err;
                 }
+                let isSymlink = false;
+                try{
+                    const lstat = await fs.lstat(current);
+                    isSymlink = lstat.isSymbolicLink();
+                }
+                catch(lstatErr){
+                    if((lstatErr as NodeJS.ErrnoException).code !== "ENOENT"){
+                        throw lstatErr;
+                    }
+                }
+                if(isSymlink){
+                    throw new Error("Invalid/Restricted path: dangling symlink");
+                }
                 const parent = path.dirname(current);
                 if(parent === current) throw err; // we have reached root "/".
                 missing.push(path.basename(current));

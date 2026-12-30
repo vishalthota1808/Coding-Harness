@@ -34,6 +34,6 @@ A minimal, hands-on CLI coding agent harness built in TypeScript + Node.js (`v1_
 
 ## Collaboration Workflow (Important)
 - **One subtask at a time** following `v1_build_plan.md` (one conversation per milestone).
-- **Before each subtask:** Give a short conceptual brief (*why* this component exists and *how* the mechanics work under the hood), then a clear checklist of what to build and "Done when" criteria. Break into smaller steps if requested.
+- **Discuss before planning (default for every subtask):** Do **not** jump straight into prescribing the implementation, file/helper names, or a finished checklist. First introduce the goal and key failure modes/edge cases, ask concrete engineering questions so the user can reason through the design and ask doubts, and discuss trade-offs together. Only lock a concrete plan, checklist, and "Done when" criteria once the user is aligned and ready to build.
 - **User writes the code manually:** Do **not** edit or write code files unless the user explicitly asks you to.
 - **Reviews:** Be direct and honest (no sugarcoating). Verify with `tsc --noEmit` and real edge-case checks, call out bugs/inaccuracies plainly, and confirm what to fix before committing.

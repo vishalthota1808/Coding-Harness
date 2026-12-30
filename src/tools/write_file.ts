@@ -1,0 +1,82 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { Tool } from "./registry.js";
+import type { ToolExecutionContext } from "../types.js";
+import { resolveSafePath } from "../workspace.js";
+import { atomicWriteFile } from "./file_io.js";
+
+function countLines(content: string): number {
+  if (content.length === 0) return 0;
+  return content.replace(/\r?\n$/, "").split(/\r?\n/).length;
+}
+
+export const writeFileTool: Tool = {
+  definition: {
+    name: "write_file",
+    description:
+      "Create a new text file or overwrite an existing file in the workspace. Creates missing parent directories automatically and writes atomically.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: {
+          type: "string",
+          description: "Relative path to the file to create or overwrite.",
+        },
+        content: {
+          type: "string",
+          description:
+            "Full content to write to the file. Empty string is allowed.",
+        },
+      },
+      required: ["path", "content"],
+      additionalProperties: false,
+    },
+  },
+
+  async execute(
+    args: Record<string, unknown>,
+    ctx: ToolExecutionContext,
+  ): Promise<string> {
+    const rawPath = args.path;
+    if (typeof rawPath !== "string" || rawPath.length === 0) {
+      throw new Error("Parameter 'path' must be a non-empty string.");
+    }
+
+    const content = args.content;
+    if (typeof content !== "string") {
+      throw new Error("Parameter 'content' must be a string.");
+    }
+
+    const filePath = await resolveSafePath(ctx.workspaceRoot, rawPath);
+
+    let existed = false;
+    let existingMode: number | undefined;
+    try {
+      const stat = await fs.stat(filePath);
+      if (stat.isDirectory()) {
+        throw new Error(`Cannot write file: path is a directory: ${rawPath}`);
+      }
+      if (!stat.isFile()) {
+        throw new Error(
+          `Cannot write file: path is not a regular file: ${rawPath}`,
+        );
+      }
+      existed = true;
+      existingMode = stat.mode;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw err;
+      }
+    }
+
+    await atomicWriteFile(filePath, content, existingMode);
+
+    const realRoot = await fs.realpath(ctx.workspaceRoot);
+    const displayPath = path.relative(realRoot, filePath);
+    const action = existed ? "Overwrote" : "Created";
+    const lines = countLines(content);
+    const bytes = Buffer.byteLength(content, "utf8");
+
+    return `${action} ${displayPath} (${lines} lines, ${bytes} bytes)`;
+  },
+};

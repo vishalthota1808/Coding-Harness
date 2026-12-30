@@ -4,6 +4,7 @@ import { ToolRegistry } from "./tools/registry.js";
 import { listFilesTool } from "./tools/list_files.js";
 import { searchTextTool } from "./tools/search_text.js";
 import { readFileTool } from "./tools/read_file.js";
+import { writeFileTool } from "./tools/write_file.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import type { Message, ToolExecutionContext } from "./types.js";
@@ -21,6 +22,7 @@ const registry = new ToolRegistry();
 registry.register(listFilesTool);
 registry.register(searchTextTool);
 registry.register(readFileTool);
+registry.register(writeFileTool);
 
 export const ctx:ToolExecutionContext = {
   workspaceRoot: process.cwd(),
