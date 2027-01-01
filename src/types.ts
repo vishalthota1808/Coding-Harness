@@ -53,7 +53,10 @@ export type LLMResponse = {
   usage: TokenUsage;
 };
 
+import type { FileStateTracker } from "./file_state.js";
+
 export type ToolExecutionContext = {
   workspaceRoot: string;
   signal?: AbortSignal;
+  fileState?: FileStateTracker;
 };

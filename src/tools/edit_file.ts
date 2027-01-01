@@ -5,6 +5,7 @@ import type { Tool } from "./registry.js";
 import type { ToolExecutionContext } from "../types.js";
 import { resolveSafePath } from "../workspace.js";
 import { atomicWriteFile } from "./file_io.js";
+import { hashBuffer } from "../file_state.js";
 
 type EditOperation = {
   oldString: string;
@@ -129,6 +130,9 @@ export const editFileTool: Tool = {
     if (rawBuffer.includes(0)) {
       throw new Error(`Cannot edit binary file: ${displayPath}`);
     }
+    if (ctx.fileState) {
+      ctx.fileState.assertFresh(filePath, hashBuffer(rawBuffer), displayPath);
+    }
 
     const original = rawBuffer.toString("utf8");
     const hasCRLF = original.includes("\r\n");
@@ -166,7 +170,20 @@ export const editFileTool: Tool = {
     }
 
     const finalContent = hasCRLF ? working.replace(/\n/g, "\r\n") : working;
+    if (ctx.fileState) {
+      ctx.fileState.recordBeforeWrite(filePath, displayPath, {
+        existed: true,
+        content: rawBuffer,
+        mode: stat.mode,
+      });
+    }
     await atomicWriteFile(filePath, finalContent, stat.mode);
+    if (ctx.fileState) {
+      ctx.fileState.recordAfterWrite(
+        filePath,
+        hashBuffer(Buffer.from(finalContent, "utf8")),
+      );
+    }
 
     return createTwoFilesPatch(
       `a/${displayPath}`,

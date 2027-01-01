@@ -4,6 +4,7 @@ import type { Tool } from "./registry.js";
 import type { ToolExecutionContext } from "../types.js";
 import { resolveSafePath } from "../workspace.js";
 import { atomicWriteFile } from "./file_io.js";
+import { hashBuffer } from "../file_state.js";
 
 function countLines(content: string): number {
   if (content.length === 0) return 0;
@@ -48,6 +49,8 @@ export const writeFileTool: Tool = {
     }
 
     const filePath = await resolveSafePath(ctx.workspaceRoot, rawPath);
+    const realRoot = await fs.realpath(ctx.workspaceRoot);
+    const displayPath = path.relative(realRoot, filePath);
 
     let existed = false;
     let existingMode: number | undefined;
@@ -69,10 +72,34 @@ export const writeFileTool: Tool = {
       }
     }
 
-    await atomicWriteFile(filePath, content, existingMode);
+    if (ctx.fileState) {
+      if (existed && existingMode !== undefined) {
+        const existingBuffer = await fs.readFile(filePath);
+        ctx.fileState.assertFresh(
+          filePath,
+          hashBuffer(existingBuffer),
+          displayPath,
+        );
+        ctx.fileState.recordBeforeWrite(filePath, displayPath, {
+          existed: true,
+          content: existingBuffer,
+          mode: existingMode,
+        });
+      } else {
+        ctx.fileState.recordBeforeWrite(filePath, displayPath, {
+          existed: false,
+        });
+      }
+    }
 
-    const realRoot = await fs.realpath(ctx.workspaceRoot);
-    const displayPath = path.relative(realRoot, filePath);
+    await atomicWriteFile(filePath, content, existingMode);
+    if (ctx.fileState) {
+      ctx.fileState.recordAfterWrite(
+        filePath,
+        hashBuffer(Buffer.from(content, "utf8")),
+      );
+    }
+
     const action = existed ? "Overwrote" : "Created";
     const lines = countLines(content);
     const bytes = Buffer.byteLength(content, "utf8");

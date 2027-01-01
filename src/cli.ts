@@ -5,6 +5,8 @@ import { listFilesTool } from "./tools/list_files.js";
 import { searchTextTool } from "./tools/search_text.js";
 import { readFileTool } from "./tools/read_file.js";
 import { writeFileTool } from "./tools/write_file.js";
+import { editFileTool } from "./tools/edit_file.js";
+import { FileStateTracker } from "./file_state.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import type { Message, ToolExecutionContext } from "./types.js";
@@ -23,11 +25,14 @@ registry.register(listFilesTool);
 registry.register(searchTextTool);
 registry.register(readFileTool);
 registry.register(writeFileTool);
+registry.register(editFileTool);
+
+const fileState = new FileStateTracker();
 
 export const ctx:ToolExecutionContext = {
   workspaceRoot: process.cwd(),
-  signal:closeSignal.signal
-  
+  signal:closeSignal.signal,
+  fileState,
 }
 
 try {
@@ -35,7 +40,18 @@ try {
     const userInput = (await TerminalInterface.question("You: ", {signal: closeSignal.signal})).trim();
     if (!userInput) continue;
     if (userInput == "/exit") break;
+    if (userInput === "/undo") {
+      try {
+        const { restored, deleted } = await fileState.undoLastTurn();
+        if (restored.length > 0) console.log(`Restored: ${restored.join(", ")}`);
+        if (deleted.length > 0) console.log(`Deleted: ${deleted.join(", ")}`);
+      } catch (err) {
+        console.log(err instanceof Error ? err.message : String(err));
+      }
+      continue;
+    }
     messages.push({ role: "user", content: userInput });
+    fileState.beginTurn();
     try {
       const result = await runAgentTurn({
         messages,
@@ -57,6 +73,8 @@ try {
       if (messages.at(-1)?.role === "user") {
         messages.pop();
       }
+    } finally {
+      fileState.commitTurn();
     }
   }
 } catch (err) {

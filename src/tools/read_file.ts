@@ -4,6 +4,7 @@ import readline from "node:readline";
 import type { Tool } from "./registry.js";
 import type { ToolExecutionContext } from "../types.js";
 import { resolveSafePath } from "../workspace.js";
+import { hashBuffer, hashFile } from "../file_state.js";
 
 const MAX_LINES = 200;
 const MAX_CHARS = 20_000;
@@ -68,6 +69,7 @@ export const readFileTool: Tool = {
       throw new Error(`Not a file: ${rawPath}`);
     }
     if (stat.size === 0) {
+      ctx.fileState?.recordRead(filePath, hashBuffer(Buffer.alloc(0)));
       return "(empty file)";
     }
 
@@ -110,6 +112,10 @@ export const readFileTool: Tool = {
     } finally {
       rl.close();
       stream.destroy();
+    }
+
+    if (ctx.fileState) {
+      ctx.fileState.recordRead(filePath, await hashFile(filePath));
     }
 
     if (outputLines.length === 0) {
