@@ -212,3 +212,111 @@ test("run_command does not hang on stdin", async () => {
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("run_command kills background process tree on timeout and preserves partial output", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "run-cmd-timeout-"));
+  const registry = new ToolRegistry();
+  registry.register(runCommandTool);
+
+  try {
+    const res = await registry.execute(
+      {
+        id: "call_1",
+        name: "run_command",
+        arguments: JSON.stringify({
+          command: "echo before-hang; sleep 60 & echo BG_PID=$!; wait",
+          timeout_ms: 250,
+        }),
+      },
+      { workspaceRoot: root },
+    );
+    assert.equal(res.is_error, false);
+    assert.match(res.content, /^Exit code: null \(timed out after 250ms\)\n/);
+    assert.match(res.content, /before-hang/);
+
+    // Verify the background `sleep 60` was actually killed (not left orphaned).
+    const match = res.content.match(/BG_PID=(\d+)/);
+    assert.ok(match && match[1], `Expected BG_PID in output:\n${res.content}`);
+    const bgPid = Number(match[1]);
+    assert.throws(
+      () => process.kill(bgPid, 0),
+      (err: NodeJS.ErrnoException) => err.code === "ESRCH",
+    );
+
+    const badTimeout = await registry.execute(
+      {
+        id: "call_2",
+        name: "run_command",
+        arguments: JSON.stringify({ command: "true", timeout_ms: 0 }),
+      },
+      { workspaceRoot: root },
+    );
+    assert.equal(badTimeout.is_error, true);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("run_command escalates to SIGKILL when process ignores SIGTERM", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "run-cmd-sigkill-"));
+  const registry = new ToolRegistry();
+  registry.register(runCommandTool);
+
+  try {
+    const res = await registry.execute(
+      {
+        id: "call_1",
+        name: "run_command",
+        arguments: JSON.stringify({
+          command: "trap '' TERM; echo trapped; sleep 60",
+          timeout_ms: 200,
+        }),
+      },
+      { workspaceRoot: root },
+    );
+    assert.equal(res.is_error, false);
+    assert.match(res.content, /^Exit code: null \(timed out after 200ms\)\n/);
+    assert.match(res.content, /trapped/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test("run_command strips secret env vars and sets non-interactive defaults", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "run-cmd-env-"));
+  const registry = new ToolRegistry();
+  registry.register(runCommandTool);
+
+  const prevApiKey = process.env.API_KEY;
+  const prevOpenAi = process.env.OPENAI_API_KEY;
+  const prevGhToken = process.env.GITHUB_TOKEN;
+  process.env.API_KEY = "test-secret-1";
+  process.env.OPENAI_API_KEY = "test-secret-2";
+  process.env.GITHUB_TOKEN = "test-secret-3";
+
+  try {
+    const res = await registry.execute(
+      {
+        id: "call_1",
+        name: "run_command",
+        arguments: JSON.stringify({ command: "env" }),
+      },
+      { workspaceRoot: root },
+    );
+    assert.equal(res.is_error, false);
+    assert.doesNotMatch(res.content, /test-secret-1|test-secret-2|test-secret-3/);
+    assert.doesNotMatch(res.content, /^(API_KEY|OPENAI_API_KEY|GITHUB_TOKEN)=/m);
+    assert.match(res.content, /^PATH=/m);
+    assert.match(res.content, /^NO_COLOR=1$/m);
+    assert.match(res.content, /^GIT_TERMINAL_PROMPT=0$/m);
+    assert.match(res.content, /^PAGER=cat$/m);
+  } finally {
+    if (prevApiKey === undefined) delete process.env.API_KEY;
+    else process.env.API_KEY = prevApiKey;
+    if (prevOpenAi === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = prevOpenAi;
+    if (prevGhToken === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = prevGhToken;
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
