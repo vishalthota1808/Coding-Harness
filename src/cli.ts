@@ -6,6 +6,7 @@ import { searchTextTool } from "./tools/search_text.js";
 import { readFileTool } from "./tools/read_file.js";
 import { writeFileTool } from "./tools/write_file.js";
 import { editFileTool } from "./tools/edit_file.js";
+import { runCommandTool } from "./tools/run_command.js";
 import { FileStateTracker } from "./file_state.js";
 import readline from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
@@ -26,6 +27,7 @@ registry.register(searchTextTool);
 registry.register(readFileTool);
 registry.register(writeFileTool);
 registry.register(editFileTool);
+registry.register(runCommandTool);
 
 const fileState = new FileStateTracker();
 
