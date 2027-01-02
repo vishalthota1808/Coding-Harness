@@ -224,23 +224,21 @@ test("run_command kills background process tree on timeout and preserves partial
         id: "call_1",
         name: "run_command",
         arguments: JSON.stringify({
-          command: "echo before-hang; sleep 60 & echo BG_PID=$!; wait",
-          timeout_ms: 250,
+          command: "echo before-hang; (sleep 0.35 && touch survived.txt) & wait",
+          timeout_ms: 150,
         }),
       },
       { workspaceRoot: root },
     );
     assert.equal(res.is_error, false);
-    assert.match(res.content, /^Exit code: null \(timed out after 250ms\)\n/);
+    assert.match(res.content, /^Exit code: null \(timed out after 150ms\)\n/);
     assert.match(res.content, /before-hang/);
 
-    // Verify the background `sleep 60` was actually killed (not left orphaned).
-    const match = res.content.match(/BG_PID=(\d+)/);
-    assert.ok(match && match[1], `Expected BG_PID in output:\n${res.content}`);
-    const bgPid = Number(match[1]);
-    assert.throws(
-      () => process.kill(bgPid, 0),
-      (err: NodeJS.ErrnoException) => err.code === "ESRCH",
+    // Wait past the 350ms sleep to prove the background subshell was killed, not orphaned.
+    await new Promise((r) => setTimeout(r, 400));
+    await assert.rejects(
+      fs.stat(path.join(root, "survived.txt")),
+      (err: NodeJS.ErrnoException) => err.code === "ENOENT",
     );
 
     const badTimeout = await registry.execute(
