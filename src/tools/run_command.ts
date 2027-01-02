@@ -16,6 +16,28 @@ const HEAD_MAX_LINES = 40;
 const TAIL_MAX_LINES = 160;
 const TOTAL_MAX_LINES = HEAD_MAX_LINES + TAIL_MAX_LINES;
 
+const SECRET_ENV_PATTERN =
+  /(^|_)(API_KEY|SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|CREDENTIAL)S?(_|$)/i;
+
+function buildSafeEnv(): NodeJS.ProcessEnv {
+  const safeEnv: NodeJS.ProcessEnv = {};
+
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (SECRET_ENV_PATTERN.test(key)) continue;
+    safeEnv[key] = value;
+  }
+
+  // Non-interactive defaults so git/pagers/test runners don't block or spam ANSI codes.
+  safeEnv.CI = "true";
+  safeEnv.PAGER = "cat";
+  safeEnv.GIT_PAGER = "cat";
+  safeEnv.GIT_TERMINAL_PROMPT = "0";
+  safeEnv.NO_COLOR = "1";
+
+  return safeEnv;
+}
+
 function countNewlines(text: string): number {
   let count = 0;
   for (let i = 0; i < text.length; i++) {
@@ -261,6 +283,7 @@ export const runCommandTool: Tool = {
 
       const child = spawn("bash", ["-c", command], {
         cwd: resolvedCwd,
+        env: buildSafeEnv(),
         stdio: ["ignore", "pipe", "pipe"],
         ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
