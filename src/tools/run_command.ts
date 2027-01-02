@@ -37,6 +37,21 @@ function buildSafeEnv(): NodeJS.ProcessEnv {
 
   return safeEnv;
 }
+//adding timeout to child processes
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_TIMEOUT_MS = 300_000;
+const KILL_GRACE_MS = 1_000; //grace time which allows tools to gracefully exit;
+
+function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(-pid, signal); //this ensures to kill all the child process linked to it, and leaves nothing of this group
+  } catch (err) {
+    // ESRCH means the process group already exited — safe to ignore.
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") {
+      throw err;
+    }
+  }
+}
 
 function countNewlines(text: string): number {
   let count = 0;
@@ -249,6 +264,11 @@ export const runCommandTool: Tool = {
           description:
             "Optional relative directory inside the workspace to run the command in (defaults to '.').",
         },
+        timeout_ms: {
+          type: "integer",
+          description:
+            "Optional timeout in milliseconds (default 30000, max 300000).",
+        },
       },
       required: ["command"],
       additionalProperties: false,
@@ -278,15 +298,74 @@ export const runCommandTool: Tool = {
       throw new Error(`Working directory is not a directory: ${rawCwd}`);
     }
 
+    const rawTimeout = args.timeout_ms ?? DEFAULT_TIMEOUT_MS;
+    if (
+      typeof rawTimeout !== "number" ||
+      !Number.isInteger(rawTimeout) ||
+      rawTimeout <= 0 ||
+      rawTimeout > MAX_TIMEOUT_MS
+    ) {
+      throw new Error(
+        `Parameter 'timeout_ms' must be an integer between 1 and ${MAX_TIMEOUT_MS}.`,
+      );
+    }
+
+    if (ctx.signal?.aborted) {
+      throw new Error("Command aborted before execution.");
+    }
+
     return await new Promise<string>((resolve, reject) => {
       let settled = false;
+      let timedOut = false;
+      let aborted = false;
+      let killStarted = false;
+      let timeoutTimer: NodeJS.Timeout | null = null;
+      let killTimer: NodeJS.Timeout | null = null;
 
       const child = spawn("bash", ["-c", command], {
         cwd: resolvedCwd,
         env: buildSafeEnv(),
+        detached: true,
         stdio: ["ignore", "pipe", "pipe"],
-        ...(ctx.signal ? { signal: ctx.signal } : {}),
       });
+
+      const killProcessGroup = (): void => {
+        if (killStarted || child.pid === undefined) return;
+        killStarted = true;
+        const pid = child.pid;
+        signalProcessGroup(pid, "SIGTERM");
+        killTimer = setTimeout(() => {
+          signalProcessGroup(pid, "SIGKILL");
+        }, KILL_GRACE_MS);
+      }; //wait for the grace period of signaling using SIGTERM, then SIGKILL
+
+      const onAbort = (): void => {
+        aborted = true;
+        killProcessGroup();
+      };
+
+      const cleanup = (): void => {
+        if (timeoutTimer) {
+          clearTimeout(timeoutTimer);
+          timeoutTimer = null;
+        }
+        if (killTimer) {
+          clearTimeout(killTimer);
+          killTimer = null;
+        }
+        if (ctx.signal) {
+          ctx.signal.removeEventListener("abort", onAbort);
+        }
+      };
+
+      timeoutTimer = setTimeout(() => {
+        timedOut = true;
+        killProcessGroup();
+      }, rawTimeout);
+
+      if (ctx.signal) {
+        ctx.signal.addEventListener("abort", onAbort, { once: true });
+      }
 
       const collector = new OutputCollector((paused) => {
         if (paused) {
@@ -311,6 +390,7 @@ export const runCommandTool: Tool = {
       child.on("error", (err) => {
         if (settled) return;
         settled = true;
+        cleanup();
         collector.abort();
         reject(new Error(`Failed to execute command: ${err.message}`));
       });
@@ -318,12 +398,19 @@ export const runCommandTool: Tool = {
       child.on("close", (code, signal) => {
         if (settled) return;
         settled = true;
+        cleanup();
 
         void collector.finish().then((body) => {
-          const header =
-            signal !== null
-              ? `Exit code: null (killed by signal ${signal})`
-              : `Exit code: ${code ?? "unknown"}`;
+          let header: string;
+          if (timedOut) {
+            header = `Exit code: null (timed out after ${rawTimeout}ms)`;
+          } else if (aborted) {
+            header = "Exit code: null (aborted)";
+          } else if (signal !== null) {
+            header = `Exit code: null (killed by signal ${signal})`;
+          } else {
+            header = `Exit code: ${code ?? "unknown"}`;
+          }
           resolve(`${header}\n${body}`);
         }, reject);
       });
